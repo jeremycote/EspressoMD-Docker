@@ -5,5 +5,4 @@ set -euo pipefail
 eval "$(micromamba shell hook --shell=bash)"
 micromamba activate espresso
 
-cat espresso-src/build/ipypresso
 exec espresso-src/build/ipypresso lab --ip=0.0.0.0 --no-browser --NotebookApp.token="" --NotebookApp.password="" --notebook-dir=/home/espresso/notebooks

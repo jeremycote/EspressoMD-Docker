@@ -34,10 +34,13 @@ ENV PATH="/home/espresso/micromamba/bin:$PATH"
 RUN micromamba create -n espresso -y -c conda-forge python=3.12 \
     cmake cython numpy scipy packaging setuptools h5py pip \
     wheel matplotlib pint tqdm "jupyterlab>=4.3" \
-    nbformat nbconvert "lxml[html_clean]" jupyter_console && \
+    nbformat nbconvert "lxml[html_clean]" jupyter_console MDAnalysis && \
     micromamba clean --all --yes
 
 ENV PATH="/home/espresso/micromamba/envs/espresso/bin:$PATH"
+
+# Install additional packages via pip
+RUN pip install PyOpenGL zndraw==0.4.6
 
 WORKDIR /home/espresso/espresso-src
 
@@ -47,35 +50,6 @@ WORKDIR /home/espresso/espresso-src/build
 # Build with Python bindings: force cmake to use gcc-12/g++-12
 RUN cmake .. -DWITH_PYTHON=ON -DCMAKE_BUILD_TYPE=Release && \
     make -j$(nproc)
-
-# Final micromamba runtime
-FROM mambaorg/micromamba:1.4.0 AS runtime
-
-ARG DEBIAN_FRONTEND=noninteractive
-USER root
-# Install runtime system libraries. Use -dev packages that are available across Debian/Ubuntu
-RUN apt-get update && apt-get install -y --no-install-recommends \
-    ca-certificates libfftw3-dev libhdf5-dev openmpi-bin libgsl-dev \
-    && rm -rf /var/lib/apt/lists/*
-
-RUN useradd -ms /bin/bash espresso
-WORKDIR /home/espresso
-USER espresso
-
-# Copy micromamba and the espresso environment from builder
-COPY --from=builder --chown=espresso:espresso /home/espresso/micromamba /home/espresso/micromamba
-
-ENV MAMBA_ROOT_PREFIX=/home/espresso/micromamba
-ENV PATH="/home/espresso/micromamba/envs/espresso/bin:$PATH"
-ENV MAMBA_DOCKERFILE_ACTIVATE=1
-ENV PATH="/home/espresso/micromamba/bin:$PATH"
-
-# Install additional runtime packages
-RUN micromamba install -n espresso -y -c conda-forge MDAnalysis && \
-    micromamba clean --all --yes
-
-# Copy prebuilt build (we copy the built python extension folder so Python can import espressomd)
-COPY --from=builder --chown=espresso:espresso /home/espresso/espresso-src/ /home/espresso/espresso-src
 
 RUN mkdir -p /home/espresso/notebooks /home/espresso/work
 
