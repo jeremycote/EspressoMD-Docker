@@ -9,7 +9,7 @@ ENV PYTHONUNBUFFERED=1
 RUN apt-get update && apt-get install -y --no-install-recommends \
     build-essential cmake cmake-curses-gui python3-dev openmpi-bin \
     libboost-all-dev libfftw3-dev libfftw3-mpi-dev libhdf5-dev libhdf5-openmpi-dev \
-    python3-pip libgsl-dev freeglut3-dev git python3-venv \
+    python3-pip libgsl-dev freeglut3-dev git python3-venv curl \
     && rm -rf /var/lib/apt/lists/*
 
 RUN useradd -ms /bin/bash espresso
@@ -21,14 +21,25 @@ RUN git clone -b python https://github.com/espressomd/espresso.git && mv espress
 RUN chown -R espresso:espresso /home/espresso/espresso-src
 USER espresso
 
-# Create a Python virtual environment
-RUN python3 -m venv /home/espresso/venv
-ENV PATH="/home/espresso/venv/bin:$PATH"
+# Install micromamba
+RUN curl -Ls https://micro.mamba.pm/api/micromamba/linux-aarch64/latest | tar -xvj -C /tmp bin/micromamba && \
+    mkdir -p /home/espresso/micromamba/bin && \
+    mv /tmp/bin/micromamba /home/espresso/micromamba/bin/micromamba && \
+    rm -rf /tmp/bin
+
+ENV MAMBA_ROOT_PREFIX=/home/espresso/micromamba
+ENV PATH="/home/espresso/micromamba/bin:$PATH"
+
+# Create micromamba environment and install packages
+RUN micromamba create -n espresso -y -c conda-forge python=3.12 \
+    cmake cython numpy scipy packaging setuptools h5py pip \
+    wheel matplotlib pint tqdm "jupyterlab>=4.3" \
+    nbformat nbconvert "lxml[html_clean]" jupyter_console && \
+    micromamba clean --all --yes
+
+ENV PATH="/home/espresso/micromamba/envs/espresso/bin:$PATH"
 
 WORKDIR /home/espresso/espresso-src
-
-RUN python3 -m pip install --upgrade -c requirements.txt \
-    cmake cython numpy scipy packaging setuptools h5py pip setuptools wheel
 
 RUN mkdir -p build
 WORKDIR /home/espresso/espresso-src/build
@@ -51,14 +62,20 @@ RUN useradd -ms /bin/bash espresso
 WORKDIR /home/espresso
 USER espresso
 
-# Create a micromamba environment and install runtime python packages (from conda-forge)
-ENV MAMBA_DOCKERFILE_ACTIVATE=1
-# Use Python 3.12 in the runtime env
-RUN micromamba create -n espresso -y -c conda-forge python=3.12 jupyterlab numpy scipy matplotlib pint tqdm MDAnalysis
-ENV PATH="/opt/conda/envs/espresso/bin:$PATH"
+# Copy micromamba and the espresso environment from builder
+COPY --from=builder --chown=espresso:espresso /home/espresso/micromamba /home/espresso/micromamba
 
-# Copy prebuilt venv/build (we copy the built python extension folder so Python can import espressomd)
-COPY --from=builder --chown=espresso:espresso /home/espresso/espresso-src/build /home/espresso/espresso-build
+ENV MAMBA_ROOT_PREFIX=/home/espresso/micromamba
+ENV PATH="/home/espresso/micromamba/envs/espresso/bin:$PATH"
+ENV MAMBA_DOCKERFILE_ACTIVATE=1
+ENV PATH="/home/espresso/micromamba/bin:$PATH"
+
+# Install additional runtime packages
+RUN micromamba install -n espresso -y -c conda-forge MDAnalysis && \
+    micromamba clean --all --yes
+
+# Copy prebuilt build (we copy the built python extension folder so Python can import espressomd)
+COPY --from=builder --chown=espresso:espresso /home/espresso/espresso-src/ /home/espresso/espresso-src
 
 RUN mkdir -p /home/espresso/notebooks /home/espresso/work
 
